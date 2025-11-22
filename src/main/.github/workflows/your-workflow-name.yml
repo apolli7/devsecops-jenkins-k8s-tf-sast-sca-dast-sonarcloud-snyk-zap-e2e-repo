@@ -1,0 +1,115 @@
+name: DevSecOps AWS Pipeline 
+
+ 
+
+on: 
+
+  push: 
+
+    branches: [ main, develop ] 
+
+  pull_request: 
+
+ 
+
+jobs: 
+
+  build: 
+
+    runs-on: ubuntu-latest 
+
+    steps: 
+
+      - uses: actions/checkout@v4 
+
+      - uses: actions/setup-node@v4 
+
+        with: 
+
+          node-version: 18 
+
+      - run: npm install 
+
+      - run: npm test 
+
+ 
+
+  sast_sca: 
+
+    runs-on: ubuntu-latest 
+
+    needs: build 
+
+    steps: 
+
+      - uses: actions/checkout@v4 
+
+ 
+
+      - name: SonarQube Scan 
+
+        env: 
+
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }} 
+
+        run: | 
+
+          sonar-scanner -Dsonar.projectKey=devsecops -Dsonar.host.url=https://sonarcloud.io 
+
+ 
+
+      - name: Snyk Scan 
+
+        uses: snyk/actions/node@master 
+
+        env: 
+
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }} 
+
+        with: 
+
+          command: test 
+
+ 
+
+  terraform_deploy: 
+
+    runs-on: ubuntu-latest 
+
+    needs: sast_sca 
+
+    steps: 
+
+      - uses: actions/checkout@v4 
+
+      - uses: hashicorp/setup-terraform@v3 
+
+      - run: terraform init 
+
+      - run: terraform apply -auto-approve 
+
+        env: 
+
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }} 
+
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }} 
+
+          AWS_REGION: ${{ secrets.AWS_REGION }} 
+
+ 
+
+  dast_scan: 
+
+    runs-on: ubuntu-latest 
+
+    needs: terraform_deploy 
+
+    steps: 
+
+      - name: OWASP ZAP Scan 
+
+        uses: zaproxy/action-baseline@v0.12.0 
+
+        with: 
+
+          target: 'https://<app-load-balancer-url>' 
